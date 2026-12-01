@@ -38,13 +38,18 @@ jobs:
           export NVCC_WRAPPER_DEFAULT_COMPILER=g++
           nvidia-smi || true
           nvcc --version || true
-          cmake -S reproducers/mdrange_hash -B build-repro \
-            -DKOKKOS_SRC=$PWD/extern/kokkos \
+          cmake -S extern/kokkos -B build-kokkos \
+            -DCMAKE_INSTALL_PREFIX=$PWD/kokkos-install \
             -DCMAKE_CXX_COMPILER=$PWD/extern/kokkos/bin/nvcc_wrapper \
-            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_STANDARD=20 -DCMAKE_BUILD_TYPE=Release \
             -DKokkos_ENABLE_CUDA=ON -DKokkos_ENABLE_CUDA_LAMBDA=ON \
             -DKokkos_ENABLE_AGGRESSIVE_VECTORIZATION=OFF \
             -DKokkos_ARCH_${{ steps.gpu.outputs.kokkos-arch }}=ON
+          cmake --build build-kokkos -j 8 --target install
+          cmake -S reproducers/mdrange_hash -B build-repro \
+            -DKokkos_ROOT=$PWD/kokkos-install \
+            -DCMAKE_CXX_COMPILER=$PWD/kokkos-install/bin/nvcc_wrapper \
+            -DCMAKE_BUILD_TYPE=Release
           cmake --build build-repro -j 8
       - name: Run reproducer
         run: |
