@@ -1,22 +1,10 @@
 name: ghci
 
+# TEMP (do not merge): only runs the MDRange-reduce reproducer on the cuda runner
 on:
-  # Runs on PRs against master
-  pull_request:
-    branches: [ master ]
-    types: [opened, synchronize, ready_for_review, reopened]
-
-  # Allow manual runs
   workflow_dispatch:
 
-  # Add schedule trigger for nightly runs at midnight MT (Standard Time)
-  schedule:
-    - cron: '0 7 * * *'  # Runs at 7 AM UTC, which is midnight MT during Standard Time
-
 concurrency:
-  # Two runs are in the same group if they are testing the same git ref
-  #  - if trigger=pull_request, the ref is refs/pull/<PR_NUMBER>/merge
-  #  - for other triggers, the ref is the branch tested
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
@@ -26,13 +14,8 @@ defaults:
 
 jobs:
   tests:
-    runs-on: [self-hosted, e3sm, '${{ matrix.runner }}']
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [gnu, cuda, hip, intel]
-        build_type: [debug, release]
-    name: ${{ matrix.runner }} / ${{ matrix.build_type }}
+    runs-on: [self-hosted, e3sm, cuda]
+    name: cuda / mdrange-hash reproducer
     steps:
       - name: Show action trigger
         uses: e3sm-project/automation/show-trigger@v1
@@ -44,41 +27,37 @@ jobs:
           submodules: recursive
       - name: Get GPU Arch
         id: gpu
-        if: ${{ matrix.runner == 'cuda' || matrix.runner == 'hip' }}
         uses: e3sm-project/automation/gpu-arch@v1
-      - name: Ensure CACTS is installed
-        env:
-          PIP_CERT: /etc/pki/tls/certs/ca-bundle.crt
+      - name: Build reproducer
         run: |
-          python3 -m pip install --upgrade cacts
-      - name: Run tests
+          set -x
+          git -C extern/kokkos log -1 --oneline
+          # Use the Kokkos E3SM actually builds with
+          git -C extern/kokkos fetch --depth=1 origin e3sm-kokkos-5.1.0 && git -C extern/kokkos checkout -q FETCH_HEAD || echo "WARNING: using the submodule's kokkos"
+          git -C extern/kokkos log -1 --oneline
+          export NVCC_WRAPPER_DEFAULT_COMPILER=g++
+          nvidia-smi || true
+          nvcc --version || true
+          cmake -S reproducers/mdrange_hash -B build-repro \
+            -DKOKKOS_SRC=$PWD/extern/kokkos \
+            -DCMAKE_CXX_COMPILER=$PWD/extern/kokkos/bin/nvcc_wrapper \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DKokkos_ENABLE_CUDA=ON -DKokkos_ENABLE_CUDA_LAMBDA=ON \
+            -DKokkos_ENABLE_AGGRESSIVE_VECTORIZATION=OFF \
+            -DKokkos_ARCH_${{ steps.gpu.outputs.kokkos-arch }}=ON
+          cmake --build build-repro -j 8
+      - name: Run reproducer
         run: |
-          cmd="cacts -m ghci-snl-${{ matrix.runner }} -t ${{ matrix.build_type }} -r ./"
-
-          # Add the scheduler flag for nightly runs
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-              cmd+=" -s"
-          fi
-
-          # Runner-specific options
-          case "${{ matrix.runner }}" in
-              cuda|hip)
-                  # The "Get GPU Arch" step detected the GPU arch
-                  cmd+=" -c Kokkos_ARCH_${{ steps.gpu.outputs.kokkos-arch }}=ON"
-                  ;;
-              intel)
-                  cmd+=" -c CMAKE_CXX_FLAGS=-fp-model=precise"
-                  ;;
-          esac
-          echo "CACTS call: $cmd"
-          $cmd
-      - name: Upload files
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: log-files-${{ matrix.build_type }}-ghci-snl-${{ matrix.runner }}
-          path: |
-            ctest-build/*/Testing/**
-            ctest-build/*/ctest_resource_file.json
-            ctest-build/*/ctest_script.cmake
-            ctest-build/*/CMakeCache.txt
+          cd build-repro
+          rc=0
+          for n in 6 12 24 48 96 384; do
+            for impl in md flat; do
+              echo "=== nelem=$n impl=$impl"
+              ./repro $n 3000 $impl 2>&1 | tail -15 || true
+            done
+          done
+          echo "=== CUDA_LAUNCH_BLOCKING=1 nelem=48 md"
+          CUDA_LAUNCH_BLOCKING=1 ./repro 48 3000 md 2>&1 | tail -15 || true
+          echo "=== compute-sanitizer memcheck nelem=48 md (100 iters)"
+          compute-sanitizer --tool memcheck ./repro 48 100 md 2>&1 | tail -30 || true
+          exit 0
