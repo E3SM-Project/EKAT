@@ -76,7 +76,8 @@ HashType hash_flat (const int tl, const View4& v) {
 }
 
 // Reference on host
-HashType hash_ref (const int tl, const View4::HostMirror& h) {
+template <typename HView>
+HashType hash_ref (const int tl, const HView& h) {
   HashType a = 0;
   for (int i0=0; i0<(int)h.extent(0); ++i0)
     for (int i2=0; i2<(int)h.extent(2); ++i2)
@@ -85,8 +86,11 @@ HashType hash_ref (const int tl, const View4::HostMirror& h) {
   return a;
 }
 
-// Emulates what CICE does with its own calendar: sec = int(mod(time,secday))
-static int calendar_sec (volatile double time, volatile double secday) {
+// FP/int-conversion probe (NOT a calendar): E3SM's failing run ended up with
+// int(fmod(time, secday)) == INT_MIN (what a NaN->int32 conversion gives on x86) for
+// perfectly valid inputs. This repeats that same host computation between reductions,
+// to see whether the host FP state or conversion ever misbehaves after a CUDA reduce.
+static int fmod_to_int (volatile double time, volatile double secday) {
   volatile double m = std::fmod(time, secday);
   return static_cast<int>(m);
 }
@@ -132,7 +136,7 @@ int main (int argc, char** argv) {
         std::printf("BAD HOSTVIEW it=%d impl=%s idx=%d val=%a\n", it, name, k, hostv(k)); break; }
       if (stack_time != 31543200.0 || stack_secday != 86400.0) { ++nbad_canary; ok = false;
         std::printf("BAD STACK it=%d impl=%s\n", it, name); }
-      int sec = calendar_sec(stack_time + 3600.0*(it%5), stack_secday);
+      int sec = fmod_to_int(stack_time + 3600.0*(it%5), stack_secday);
       int expect = (int)std::fmod(31543200.0 + 3600.0*(it%5), 86400.0);
       if (sec != expect) { ++nbad_sec; ok = false;
         std::printf("BAD SEC it=%d impl=%s sec=%d expected=%d\n", it, name, sec, expect); }
