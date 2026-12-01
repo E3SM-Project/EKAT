@@ -5,8 +5,16 @@
 // and a singleton time-level slot. It is run many times, while checking that no host
 // memory / FP state changes behind our back.
 //
-// Usage: repro [nelem=48] [niter=2000] [impl=md|flat|both] [nthreads_unused]
+// Usage: repro [nelem=48] [niter=2000] [impl=md|md_tile|md3|flat|all] [mpi=0|1]
+//   md       : rank-4 MDRangePolicy, default tiles (what HOMME does)
+//   md_tile  : same, explicit tiles {16,1,2,4} (no padding of the singleton dim)
+//   md3      : rank-3 MDRangePolicy with the time level fixed in the lambda
+//   flat     : flat RangePolicy (the workaround)
+//   mpi=1    : after each reduction, MPI_Allreduce the hash like Homme's InternalDiagnostics.cpp
+//              (user-defined MPI_Op created on every call and never freed, MPI_LONG_LONG_INT,
+//               uninitialized receive buffer: all deliberately kept as in HOMME)
 #include <Kokkos_Core.hpp>
+#include <mpi.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -75,6 +83,46 @@ HashType hash_flat (const int tl, const View4& v) {
   return accum;
 }
 
+HashType hash_md_tile (const int tl, const View4& v) {
+  HashType accum;
+  Kokkos::parallel_reduce(
+    Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<4>>(
+      {0, tl, 0, 0},
+      {v.extent_int(0), tl+1, v.extent_int(2), v.extent_int(3)},
+      {16, 1, 2, 4}),
+    KOKKOS_LAMBDA(int i0, int i1, int i2, int i3, HashType& a) {
+      hash(v(i0,i1,i2,i3), a);
+    }, HashReducer<>(accum));
+  return accum;
+}
+
+HashType hash_md3 (const int tl, const View4& v) {
+  HashType accum;
+  Kokkos::parallel_reduce(
+    Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<3>>(
+      {0, 0, 0},
+      {v.extent_int(0), v.extent_int(2), v.extent_int(3)}),
+    KOKKOS_LAMBDA(int i0, int i2, int i3, HashType& a) {
+      hash(v(i0,tl,i2,i3), a);
+    }, HashReducer<>(accum));
+  return accum;
+}
+
+// ---- MPI part: same as Homme's InternalDiagnostics.cpp ----
+static void reduce_hash (void* invec, void* inoutvec, int* len, MPI_Datatype*) {
+  const int n = *len;
+  const auto* s = reinterpret_cast<const HashType*>(invec);
+  auto* d = reinterpret_cast<HashType*>(inoutvec);
+  for (int i = 0; i < n; ++i) hash(s[i], d[i]);
+}
+static int all_reduce_HashType (MPI_Comm comm, const HashType* sendbuf, HashType* rcvbuf, int count) {
+  static_assert(sizeof(long long int) == sizeof(HashType), "size");
+  MPI_Op op;
+  MPI_Op_create(reduce_hash, true, &op);
+  return MPI_Allreduce(sendbuf, rcvbuf, count, MPI_LONG_LONG_INT, op, comm);
+  MPI_Op_free(&op); // unreachable, as in Homme: the op is leaked
+}
+
 // Reference on host
 template <typename HView>
 HashType hash_ref (const int tl, const HView& h) {
@@ -96,12 +144,17 @@ static int fmod_to_int (volatile double time, volatile double secday) {
 }
 
 int main (int argc, char** argv) {
+  MPI_Init(&argc, &argv);
   Kokkos::initialize(argc, argv);
+  int rank = 0, nranks = 1;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  MPI_Comm_size(MPI_COMM_WORLD, &nranks);
   int rc = 0;
   {
     const int nelem = argc>1 ? std::atoi(argv[1]) : 48;
     const int niter = argc>2 ? std::atoi(argv[2]) : 2000;
-    const std::string impl = argc>3 ? argv[3] : "both";
+    const std::string impl = argc>3 ? argv[3] : "all";
+    const int use_mpi = argc>4 ? std::atoi(argv[4]) : 0;
     const int ntl = 3, np = 4, tl = 1;
 
     View4 v("v", nelem, ntl, np, np);
@@ -112,6 +165,7 @@ int main (int argc, char** argv) {
     Kokkos::deep_copy(v, h);
     Kokkos::fence();
     const HashType ref = hash_ref(tl, h);
+    HashType refs[3] = {hash_ref(0,h), hash_ref(1,h), hash_ref(2,h)};
 
     // Host canaries: a heap array, a heap double, stack values, and FP-state probes
     std::vector<double> canary(1<<16, 31543200.0);
@@ -143,18 +197,42 @@ int main (int argc, char** argv) {
       return ok;
     };
 
-    std::printf("repro: nelem=%d niter=%d impl=%s ref=%llx\n", nelem, niter, impl.c_str(),
-                (unsigned long long)ref);
+    if (rank==0)
+      std::printf("repro: nelem=%d niter=%d impl=%s mpi=%d nranks=%d ref=%llx\n", nelem, niter,
+                  impl.c_str(), use_mpi, nranks, (unsigned long long)ref);
+
+    struct Impl { const char* name; HashType (*f)(const int, const View4&); };
+    const Impl all[] = {{"md",hash_md},{"md_tile",hash_md_tile},{"md3",hash_md3},{"flat",hash_flat}};
+
     for (int it=0; it<niter; ++it) {
-      if (impl=="md"   || impl=="both") check(it, "md",   hash_md(tl, v));
-      if (impl=="flat" || impl=="both") check(it, "flat", hash_flat(tl, v));
-      // a second, differently-shaped reduction (like the other hashes) in between
+      for (const auto& im : all) {
+        if (impl!="all" && impl!=im.name) continue;
+        if (!use_mpi) { check(it, im.name, im.f(tl, v)); continue; }
+        // Like Homme::print_global_state_hash: 5 hashes, then a user-op allreduce
+        // into an UNinitialized buffer
+        const int tls[5] = {0,1,2,1,2};
+        HashType accum[5];
+        for (int k=0;k<5;++k) accum[k] = im.f(tls[k], v);
+        HashType gaccum[5];
+        all_reduce_HashType(MPI_COMM_WORLD, accum, gaccum, 5);
+        bool ok = check(it, im.name, accum[1]);
+        for (int k=0;k<5;++k) {
+          const HashType expect = refs[tls[k]] * (HashType)nranks;
+          if (gaccum[k] != expect) { ++nbad_hash; ok = false;
+            std::printf("[r%d] BAD GHASH it=%d impl=%s k=%d got=%llx expect=%llx\n", rank, it, im.name, k,
+                        (unsigned long long)gaccum[k], (unsigned long long)expect); }
+        }
+        if (rank==0 && (it%500==0)) { // mimic Homme's fprintf(stderr, ...) on root
+          std::fprintf(stderr, "hxxhash> %14d %1d %16llx (%s)\n", it, 0, (unsigned long long)gaccum[0], im.name);
+        }
+      }
     }
     Kokkos::fence();
-    std::printf("SUMMARY bad_hash=%ld bad_canary=%ld bad_sec=%ld\n", nbad_hash, nbad_canary, nbad_sec);
+    std::printf("[r%d] SUMMARY bad_hash=%ld bad_canary=%ld bad_sec=%ld\n", rank, nbad_hash, nbad_canary, nbad_sec);
     rc = (nbad_hash || nbad_canary || nbad_sec) ? 1 : 0;
     delete hc;
   }
   Kokkos::finalize();
+  MPI_Finalize();
   return rc;
 }

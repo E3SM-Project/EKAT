@@ -54,15 +54,20 @@ jobs:
       - name: Run reproducer
         run: |
           cd build-repro
-          rc=0
-          for n in 6 12 24 48 96 384; do
-            for impl in md flat; do
-              echo "=== nelem=$n impl=$impl"
-              ./repro $n 3000 $impl 2>&1 | tail -15 || true
+          which mpirun mpicxx || true
+          # no MPI, single rank: all variants
+          for n in 12 48 96; do
+            echo "=== np=1 mpi=0 nelem=$n all"; ./repro $n 3000 all 0 2>&1 | tail -8 || true
+          done
+          # MPI allreduce with leaked user op, 1 and 2 ranks (the case that matters most)
+          for np in 1 2; do
+            for n in 24 48 96; do
+              for impl in md md_tile md3 flat all; do
+                echo "=== np=$np mpi=1 nelem=$n impl=$impl"
+                mpirun -n $np ./repro $n 3000 $impl 1 2>&1 | grep -av "^hxxhash" | tail -8 || true
+              done
             done
           done
-          echo "=== CUDA_LAUNCH_BLOCKING=1 nelem=48 md"
-          CUDA_LAUNCH_BLOCKING=1 ./repro 48 3000 md 2>&1 | tail -15 || true
-          echo "=== compute-sanitizer memcheck nelem=48 md (100 iters)"
-          compute-sanitizer --tool memcheck ./repro 48 100 md 2>&1 | tail -30 || true
+          echo "=== compute-sanitizer np=2 mpi=1 nelem=48 md (100 iters)"
+          mpirun -n 2 compute-sanitizer --tool memcheck ./repro 48 100 md 1 2>&1 | grep -av "^hxxhash" | tail -30 || true
           exit 0
