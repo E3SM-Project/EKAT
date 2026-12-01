@@ -89,6 +89,12 @@ if (EKAT_ENABLE_MPI)
   set(EKAT_MPI_THREAD_FLAG "" CACHE STRING "The mpirun flag for designating the number of threads")
 endif()
 
+##############################
+###  KOKKOS CONFIG OPTIONS ###
+##############################
+# FIXME: On debug builds using EAMxx, we're seeing 2x slowdown when this option is set OFF. Default to ON.
+option (Kokkos_ENABLE_IMPL_VIEW_LEGACY "Currently, EKAT is only compatible with Kokkos' legacy view implementation." ON)
+
 ############################################
 ###  COMPILER/OS-SPECIFIC CONFIG OPTIONS ###
 ############################################
