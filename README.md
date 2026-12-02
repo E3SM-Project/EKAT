@@ -32,8 +32,8 @@ and available to downstream projects.
 
 # Configuring EKAT
 
-EKAT uses CMake (version 3.18 or higher) to generate its build system. Only C
-and C++ (C++20) are required; no Fortran compiler is needed.
+EKAT uses CMake (version 3.18 or higher) to generate its build system. Only a
+C++ (C++20) compiler is required; no C or Fortran compiler is needed.
 
 ## Kokkos machine files
 
