@@ -30,16 +30,27 @@ __attribute__((noinline)) double do_exp(double a) { return std::exp(a); }
 // inside libm (e.g., std::sqrt(-1) or std::exp(710) not inlined), where the
 // unwinder would find no handler and call std::terminate.
 sigjmp_buf gJmpEnv;
+volatile std::sig_atomic_t gJmpValid = 0;
 
 void signal_handler (int /* signum */) {
+  if (!gJmpValid) {
+    // A trap outside of trapped(): jumping would use a dead stack frame
+    static const char msg[] = "Unexpected SIGFPE outside of a trapped() call\n";
+    ssize_t r = write(STDERR_FILENO, msg, sizeof(msg)-1);
+    (void) r;
+    _exit(1);
+  }
   gSignalStatus = 1;
+  gJmpValid = 0;
   siglongjmp(gJmpEnv, 1);
 }
 
 // Run f; return true if it raised a (trapped) SIGFPE
 bool trapped (const std::function<void()>& f) {
   if (sigsetjmp(gJmpEnv, 1) == 0) {
+    gJmpValid = 1;
     f();
+    gJmpValid = 0;
     return false;
   }
   return true;
@@ -72,7 +83,7 @@ int run_fpe_tests () {
 
   volatile double one = 1.0;
   volatile double zero = 0.0;
-  volatile double inf, nan, ovfl;
+  volatile double inf = 0.0, nan = 0.0, ovfl = 0.0;
   int ntests = 0;
 
   auto reset = [&] () {
@@ -125,6 +136,10 @@ int run_fpe_tests () {
   } else {
     REQUIRE(!has_fe_overflow(mask));
   }
+
+  // Make sure no trap is left enabled/pending while we print
+  fesetenv(&fenv);
+  std::feclearexcept(FE_ALL_EXCEPT);
 
   std::cout << inf << std::endl;
   std::cout << nan << std::endl;
