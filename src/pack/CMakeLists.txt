@@ -5,6 +5,12 @@ include(GNUInstallDirs)
 add_library(ekat_pack INTERFACE)
 target_link_libraries(ekat_pack INTERFACE ekat::Core ekat::KokkosUtils)
 
+# The vector_simd macro expands to '#pragma omp simd' (GNU/Intel), which needs
+# the compiler to be told to honor OpenMP simd directives (without enabling OpenMP threading).
+# Since the macro is used in EKAT headers, we propagate the flag to all consumers.
+target_compile_options(ekat_pack INTERFACE
+  $<$<COMPILE_LANGUAGE:CXX>:$<$<CXX_COMPILER_ID:GNU>:-fopenmp-simd>$<$<CXX_COMPILER_ID:Intel>:-qopenmp-simd>>)
+
 target_include_directories(ekat_pack INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/ekat>)

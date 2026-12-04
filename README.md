@@ -112,7 +112,6 @@ ctest --output-on-failure
 | `EKAT_DISABLE_TPL_WARNINGS` | `OFF` | Suppress compiler warnings from third-party libraries. |
 | `EKAT_ENABLE_VALGRIND` | `OFF` | Run tests through Valgrind. |
 | `EKAT_ENABLE_COMPUTE_SANITIZER` | `OFF` | Run tests through NVIDIA compute-sanitizer. |
-| `EKAT_ENABLE_COVERAGE` | `OFF` | Enable code-coverage instrumentation (Debug builds only). |
 
 # CMake utility scripts
 
@@ -132,17 +131,6 @@ Provides three functions for creating Catch2-based unit tests:
   combination (e.g., `MPI_RANKS 1 4` × `THREADS 1 2` produces four tests).
 - **`EkatCreateUnitTest(name srcs ...)`** — Convenience wrapper that calls both
   functions above with a combined argument list.
-
-## `EkatSetCompilerFlags.cmake`
-
-Provides macros to initialize and configure compiler flags in a portable way:
-
-- **`ResetFlags()`** — Clears CMake's default language flags for the current
-  CMake directory scope, giving you a clean slate.
-- **`SetFlags(...)`** / **`SetCommonFlags()`** — Apply recommended flags for
-  debug and release builds.
-- **`SetProfilingFlags(PROFILER ... COVERAGE ...)`** — Add profiling or coverage
-  instrumentation flags.
 
 ## `EkatUtils.cmake`
 
