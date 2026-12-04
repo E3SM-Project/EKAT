@@ -35,16 +35,15 @@ message(STATUS "Installation prefix: ${CMAKE_INSTALL_PREFIX}")
 ###  EKAT CONFIG OPTIONS ###
 ############################
 
-# TODO: this is never used in EKAT src folder, so it should be removed.
-#       Downstream projects should handle bfb logic autonomously
+# NOTE: this option only defines the EKAT_DEFAULT_BFB macro (see ekat::ekatBFB), which downstream
+#       code can use to select BFB-friendly (but possibly slower) algorithms. EKAT does not alter
+#       any compiler flag based on it.
 option (EKAT_DEFAULT_BFB "Whether EKAT should default to BFB behavior whenever possible/appropriate." ${EKAT_IS_DEBUG_BUILD})
 option (EKAT_ENABLE_VALGRIND "Whether to run tests with valgrind" OFF)
 option (EKAT_ENABLE_CUDA_MEMCHECK "Whether to run tests with cuda-memcheck" OFF)
 option (EKAT_ENABLE_COMPUTE_SANITIZER "Whether to run tests with nvidia's compute-sanitizer" OFF)
-option (EKAT_ENABLE_COVERAGE "Whether to enable code coverage" OFF)
 option (EKAT_TEST_LAUNCHER_BUFFER "Whether test-launcher should buffer all out and print all at once. Useful for avoiding interleaving output when multiple tests are running concurrently" OFF)
 option (EKAT_TEST_LAUNCHER_MANAGE_RESOURCES "Whether test-launcher should try to manage thread distribution. Requires a ctest resource file to be effective." OFF)
-set (EKAT_PROFILING_TOOL "NONE" CACHE STRING "Profiling tool to be used")
 option (EKAT_ENABLE_TESTS "Whether tests should be built." ON)
 option (EKAT_DISABLE_TPL_WARNINGS "Whether we should suppress warnings when compiling TPLs." OFF)
 
@@ -65,10 +64,6 @@ set(EKAT_VALGRIND_SUPPRESSION_FILE "" CACHE FILEPATH "Use this valgrind suppress
 #   -DEKAT_ENABLE_COMPUTE_SANITIZER=On -DEKAT_COMPUTE_SANITIZER_OPTIONS="--tool racecheck"
 set (EKAT_COMPUTE_SANITIZER_OPTIONS "--tool memcheck" CACHE STRING "options to be passed to compute-sanitizer, does nothing if EKAT_ENABLE_COMPUTE_SANITIZER is OFF")
 
-if (EKAT_ENABLE_COVERAGE AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
-  message(FATAL_ERROR "Code coverage will only work with Debug build type")
-endif()
-
 if (EKAT_DEFAULT_BFB AND NOT EKAT_IS_DEBUG_BUILD)
   message("WARNING: Setting EKAT_DEFAULT_BFB in an optimized build may invalidate BFBness.")
 endif()
@@ -82,19 +77,6 @@ if (EKAT_ENABLE_MPI)
   set(EKAT_MPI_EXTRA_ARGS "--bind-to core" CACHE STRING "Options for mpirun")
   set(EKAT_MPI_NP_FLAG "--map-by" CACHE STRING "The mpirun flag for designating the total number of ranks")
   set(EKAT_MPI_THREAD_FLAG "" CACHE STRING "The mpirun flag for designating the number of threads")
-endif()
-
-############################################
-###  COMPILER/OS-SPECIFIC CONFIG OPTIONS ###
-############################################
-
-if (EKAT_STANDALONE)
-  set (EKAT_FPMODEL "" CACHE STRING "Floating-point model to use (precise, strict, fast, fast=1, fast=2)")
-  # Initialize flags
-  include (EkatSetCompilerFlags)
-  ResetFlags()
-  SetCommonFlags()
-  SetProfilingFlags(PROFILER ${EKAT_PROFILING_TOOL} COVERAGE ${EKAT_ENABLE_COVERAGE})
 endif()
 
 ##################################
@@ -190,7 +172,6 @@ install(EXPORT EkatTargets
 install (FILES
   ${EKAT_CMAKE_PATH}/EkatCreateUnitTest.cmake
   ${EKAT_CMAKE_PATH}/EkatFindTpl.cmake
-  ${EKAT_CMAKE_PATH}/EkatSetCompilerFlags.cmake
   ${EKAT_CMAKE_PATH}/EkatUtils.cmake
   DESTINATION ${CMAKE_INSTALL_PREFIX}/share/cmake/Modules)
 
