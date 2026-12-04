@@ -8,8 +8,8 @@ if (EKAT_ENABLE_MPI)
   # NOTE: may be an overkill, but depending on which FindMPI module is called,
   #       if _FIND_REQUIRED is not checked, we may not get a fatal error
   #       if the required components are not found. So check the _FOUND var.
-  if (NOT MPI_C_FOUND)
-    message (FATAL_ERROR "EKAT *requires* the C component of MPI to be found")
+  if (NOT MPI_CXX_FOUND)
+    message (FATAL_ERROR "EKAT *requires* the CXX component of MPI to be found")
   endif()
 
   # We should avoid cxx bindings in mpi; they are already deprecated,
@@ -63,7 +63,7 @@ target_compile_features(ekat_core PUBLIC cxx_std_20)
 if (EKAT_ENABLE_MPI)
   target_sources(ekat_core PRIVATE ekat_comm.cpp)
   target_compile_definitions(ekat_core PUBLIC EKAT_ENABLE_MPI)
-  target_link_libraries(ekat_core PUBLIC MPI::MPI_C)
+  target_link_libraries(ekat_core PUBLIC MPI::MPI_CXX)
 else()
   target_sources(ekat_core PRIVATE ekat_comm_serial.cpp)
 endif()

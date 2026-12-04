@@ -17,12 +17,7 @@ else ()
   set (EKAT_STANDALONE TRUE)
 endif()
 
-project (EKAT C CXX)
-# EKAT has mostly C++, but (optionally) Fortran too
-option (EKAT_ENABLE_FORTRAN "Whether EKAT Fortran support is enabled." ON)
-if (EKAT_ENABLE_FORTRAN)
-  enable_language(Fortran)
-endif()
+project (EKAT CXX)
 
 include(EkatUtils)
 IsDebugBuild(EKAT_IS_DEBUG_BUILD)

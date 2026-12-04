@@ -103,16 +103,23 @@ macro (SetFpModelFlags)
         ("${fpmodel_string}" STREQUAL "fast") OR
         ("${fpmodel_string}" STREQUAL "fast=1") OR
         ("${fpmodel_string}" STREQUAL "fast=2"))
-      if (CMAKE_Fortran_COMPILER_ID STREQUAL "Intel" OR CMAKE_Fortran_COMPILER_ID STREQUAL "IntelLLVM")
-        set (FP_MODEL_FLAG "-fp-model ${fpmodel_string}")
-      elseif (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
-        if ("${fpmodel_string}" STREQUAL "strict")
-          set (FP_MODEL_FLAG -ffp-contract=off)
-        else ()
-          set (FP_MODEL_FLAG -ffp-contract=fast)
+      # Select the flag separately for each language, since different languages
+      # may use different compiler vendors (e.g., Intel C++ and GNU Fortran).
+      foreach (lang C CXX Fortran)
+        set (FP_MODEL_FLAG)
+        if (CMAKE_${lang}_COMPILER_ID STREQUAL "Intel" OR CMAKE_${lang}_COMPILER_ID STREQUAL "IntelLLVM")
+          set (FP_MODEL_FLAG "-fp-model ${fpmodel_string}")
+        elseif (CMAKE_${lang}_COMPILER_ID STREQUAL "GNU")
+          if ("${fpmodel_string}" STREQUAL "strict")
+            set (FP_MODEL_FLAG -ffp-contract=off)
+          else ()
+            set (FP_MODEL_FLAG -ffp-contract=fast)
+          endif ()
         endif ()
-      endif ()
-      SetFlags (FLAGS ${FP_MODEL_FLAG})
+        if (FP_MODEL_FLAG)
+          string (APPEND CMAKE_${lang}_FLAGS " ${FP_MODEL_FLAG}")
+        endif ()
+      endforeach ()
     elseif (NOT "${fpmodel_string}" STREQUAL "")
       string (CONCAT MSG
               "FP_MODEL_FLAG string '${fpmodel_string}' is not recognized.\n"
@@ -132,11 +139,16 @@ macro (SetWarningFlags)
   #    "remark: simd loop has only one iteration"
   # since we would get hit with 1000's of those anytime we use Packs with packsize=1.
 
+  # NOTE: select the flags separately for each language, since different languages
+  #       may use different compiler vendors (e.g., Intel C++ and GNU Fortran).
   if (CMAKE_Fortran_COMPILER_ID STREQUAL "Intel" OR CMAKE_Fortran_COMPILER_ID STREQUAL "IntelLLVM")
     set (SWF_FFLAGS "-warn all -diag-disable=remark -fpscomp logicals")
-    set (SWF_CXXFLAGS "-Wall -diag-disable=remark")
   else()
     set (SWF_FFLAGS -Wall)
+  endif()
+  if (CMAKE_CXX_COMPILER_ID STREQUAL "Intel" OR CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
+    set (SWF_CXXFLAGS "-Wall -diag-disable=remark")
+  else()
     set (SWF_CXXFLAGS -Wall)
   endif()
 
