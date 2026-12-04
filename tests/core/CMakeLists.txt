@@ -1,16 +1,9 @@
 include(EkatCreateUnitTest)
 
 # Test debug tools
-if (EKAT_IS_DEBUG_BUILD)
-  EkatCreateUnitTest(debug_tools
-    SOURCES debug_tools_tests.cpp
-    COMPILER_CXX_FLAGS -fnon-call-exceptions
-    LIBS ekat::Core)
-else()
-  EkatCreateUnitTest(debug_tools
-    SOURCES debug_tools_tests.cpp
-    LIBS ekat::Core)
-endif()
+EkatCreateUnitTest(debug_tools
+  SOURCES debug_tools_tests.cpp
+  LIBS ekat::Core)
 
 # Test the framework that checks asserts
 if (EKAT_IS_DEBUG_BUILD)
