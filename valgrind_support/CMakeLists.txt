@@ -5,7 +5,7 @@ if (NOT EKAT_VALGRIND_SUPPRESSION_FILE)
 
   if (EKAT_ENABLE_MPI)
     add_executable(mpi_hw mpi_hw.cxx)
-    target_link_libraries (mpi_hw PUBLIC MPI::MPI_C)
+    target_link_libraries (mpi_hw PUBLIC MPI::MPI_CXX)
   endif()
   EkatCreateUnitTestExec(mpi_valg_catch_test
     SOURCES mpi_catch_test.cpp)

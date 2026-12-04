@@ -75,16 +75,15 @@ macro (GetMpiDistributionName DISTRO_NAME)
     PATHS ${MPI_H_PATHS})
 
   # Check what macros are defined in mpi.h
-  include (CheckSymbolExists)
-  check_symbol_exists(OMPI_MAJOR_VERSION ${MPI_H} HAVE_OMPI)
-  check_symbol_exists(MPICH_VERSION ${MPI_H} HAVE_MPICH)
-
-  if (HAVE_OMPI)
-    set (${DISTRO_NAME} "openmpi")
-  elseif (HAVE_MPICH)
-    set (${DISTRO_NAME} "mpich")
-  else ()
-    set (${DISTRO_NAME} "unknown")
+  set (${DISTRO_NAME} "unknown")
+  if (MPI_H)
+    file (STRINGS "${MPI_H}" MPI_H_VERSION_LINES
+          REGEX "^[ \t]*#[ \t]*define[ \t]+(OMPI_MAJOR_VERSION|MPICH_VERSION)([ \t]|$)")
+    if ("${MPI_H_VERSION_LINES}" MATCHES "OMPI_MAJOR_VERSION")
+      set (${DISTRO_NAME} "openmpi")
+    elseif ("${MPI_H_VERSION_LINES}" MATCHES "MPICH_VERSION")
+      set (${DISTRO_NAME} "mpich")
+    endif()
   endif()
 endmacro ()
 
