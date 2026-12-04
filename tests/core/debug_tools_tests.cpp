@@ -7,6 +7,8 @@
 #include <csignal>
 #include <unistd.h>
 #include <csetjmp>
+#include <cmath>
+#include <functional>
 #include <iostream>
 
 // To manually access some FPE stuff
@@ -22,10 +24,25 @@ __attribute__((noinline)) double do_div(double a, double b) { return a / b; }
 __attribute__((noinline)) double do_sqrt(double a) { return std::sqrt(a); }
 __attribute__((noinline)) double do_exp(double a) { return std::exp(a); }
 
-// 1. CHANGER THE SIGNAL HANDLER TO THROW AN EXCEPTION
+// The handler jumps back to the test instead of throwing: a C++ exception thrown
+// from a signal handler can only be caught if the faulting instruction is in code
+// compiled with -fnon-call-exceptions. That is not the case when the trap happens
+// inside libm (e.g., std::sqrt(-1) or std::exp(710) not inlined), where the
+// unwinder would find no handler and call std::terminate.
+sigjmp_buf gJmpEnv;
+
 void signal_handler (int /* signum */) {
   gSignalStatus = 1;
-  throw std::runtime_error("FPE Intercepted");
+  siglongjmp(gJmpEnv, 1);
+}
+
+// Run f; return true if it raised a (trapped) SIGFPE
+bool trapped (const std::function<void()>& f) {
+  if (sigsetjmp(gJmpEnv, 1) == 0) {
+    f();
+    return false;
+  }
+  return true;
 }
 
 int has_fe_divbyzero (const int mask) {
@@ -58,65 +75,55 @@ int run_fpe_tests () {
   volatile double inf, nan, ovfl;
   int ntests = 0;
 
-  // --- Test 1/0 ---
-  try {
-    inf = do_div(one,zero);
-    inf *= 1.0;
-    REQUIRE(!has_fe_divbyzero(mask));
-  } catch (const std::runtime_error&) {
-    // If it caught an exception, it must have been enabled.
-    REQUIRE(has_fe_divbyzero(mask));
-    REQUIRE(gSignalStatus == 1);
-    printf ("  - 1/0 threw.\n");
-    ++ntests;
+  auto reset = [&] () {
     gSignalStatus = 0;
     fesetenv(&fenv);
     std::feclearexcept(FE_ALL_EXCEPT);
+  };
+
+  // --- Test 1/0 ---
+  if (trapped([&]{ inf = do_div(one,zero); inf *= 1.0; })) {
+    // If it trapped, it must have been enabled.
+    REQUIRE(has_fe_divbyzero(mask));
+    REQUIRE(gSignalStatus == 1);
+    printf ("  - 1/0 trapped.\n");
+    ++ntests;
+    reset();
+  } else {
+    REQUIRE(!has_fe_divbyzero(mask));
   }
 
   // --- Test 0/0 ---
-  try {
-    nan = do_div(zero,zero);
-    REQUIRE(!has_fe_invalid(mask));
-  } catch (const std::runtime_error&) {
+  if (trapped([&]{ nan = do_div(zero,zero); })) {
     REQUIRE(has_fe_invalid(mask));
     REQUIRE(gSignalStatus == 1);
-    printf ("  - 0/0 threw.\n");
+    printf ("  - 0/0 trapped.\n");
     ++ntests;
-    gSignalStatus = 0;
-    fesetenv(&fenv);
-    std::feclearexcept(FE_ALL_EXCEPT);
+    reset();
+  } else {
+    REQUIRE(!has_fe_invalid(mask));
   }
 
   // --- Test invalid arg ---
-  try {
-    nan = do_sqrt(-one);
-    nan *= 1.0;
-    REQUIRE(!has_fe_invalid(mask));
-  } catch (const std::runtime_error&) {
+  if (trapped([&]{ nan = do_sqrt(-one); nan *= 1.0; })) {
     REQUIRE(has_fe_invalid(mask));
     REQUIRE(gSignalStatus == 1);
-    printf ("  - Invalid arg threw.\n");
+    printf ("  - Invalid arg trapped.\n");
     ++ntests;
-    gSignalStatus = 0;
-    fesetenv(&fenv);
-    std::feclearexcept(FE_ALL_EXCEPT);
+    reset();
+  } else {
+    REQUIRE(!has_fe_invalid(mask));
   }
 
   // --- Test overflow ---
-  try {
-    ovfl = do_exp(710*one);
-    ovfl = exp(710.0);
-    ovfl *= 1.0;
-    REQUIRE(!has_fe_overflow(mask));
-  } catch (const std::runtime_error&) {
+  if (trapped([&]{ ovfl = do_exp(710*one); ovfl *= 1.0; })) {
     REQUIRE(has_fe_overflow(mask));
     REQUIRE(gSignalStatus == 1);
-    printf ("  - Overflow threw.\n");
+    printf ("  - Overflow trapped.\n");
     ++ntests;
-    gSignalStatus = 0;
-    fesetenv(&fenv);
-    std::feclearexcept(FE_ALL_EXCEPT);
+    reset();
+  } else {
+    REQUIRE(!has_fe_overflow(mask));
   }
 
   std::cout << inf << std::endl;
