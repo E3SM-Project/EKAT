@@ -1,6 +1,9 @@
 # Common settings for our ghci images
 include(${CMAKE_CURRENT_LIST_DIR}/ghci-snl.cmake)
 
+# Compiler flags
+include(${CMAKE_CURRENT_LIST_DIR}/compilers/intel.cmake)
+
 # Set kokkos arch
 option (Kokkos_ARCH_SPR "" ON)
 
