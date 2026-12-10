@@ -159,6 +159,26 @@ def run_test(buffer_output,print_omp_affinity,exec_args):
             # variable TEST_LAUNCHER_ON_GPU to either True or False
             if ${TEST_LAUNCHER_ON_GPU}:
                 expect (len(my_ids)==1, "Error! For GPU runs, each rank should use only one device.")
+
+                # Restrict this rank to the GPU assigned by ctest. Without this, the only GPU mapping
+                # would be Kokkos' mpi_rank one, which maps based on the *local* MPI rank. That puts
+                # all concurrent single-rank tests on GPU 0, regardless of what ctest assigned.
+                # The ids from ctest are relative to the devices visible to us, so if the user already
+                # restricted them, translate the id through that list.
+                # This file is configured by cmake, which sets this to the name of the env var (or "").
+                gpu_env_var = "${TEST_LAUNCHER_GPU_ENV_VAR}"
+                if gpu_env_var:
+                    gpu_id = my_ids[0]
+                    if gpu_env_var in env:
+                        # Note: an explicitly empty value means "no visible devices", so we must not ignore it
+                        visible = [d.strip() for d in env[gpu_env_var].split(",") if d.strip()]
+                        expect (int(gpu_id) < len(visible),
+                                "Error! ctest assigned device {} but {}={} only has {} entries".format(gpu_id,gpu_env_var,env[gpu_env_var],len(visible)))
+                        gpu_id = visible[int(gpu_id)]
+                    print ("Binding to GPU: {}={}".format(gpu_env_var,gpu_id))
+                    cmd = "{}={} ".format(gpu_env_var,gpu_id) + cmd
+                else:
+                    print ("WARNING: GPU binding is not supported for this Kokkos backend. All tests may run on the default device.")
             else:
                 # Start placing on the correct cpu set
                 cmd += " taskset -c " + ",".join(my_ids)
