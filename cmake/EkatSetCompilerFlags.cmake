@@ -93,8 +93,8 @@ endmacro()
 #############################
 macro (SetFpModelFlags)
   # Set the compiler flag for floating point model,
-  # given the Intel name of the model. Supports only GNU and Intel
-  # compilers. For GNU, map intel keyword to setting for ffp-contract,
+  # given the Intel name of the model. Supports only GNU, Clang and Intel
+  # compilers. For GNU and Clang, map intel keyword to setting for ffp-contract,
   # with strict->off, everythingelse->fast (the gcc default)
   if (DEFINED ${PROJECT_NAME}_FPMODEL)
     string(TOLOWER "${${PROJECT_NAME}_FPMODEL}" fpmodel_string)
@@ -109,7 +109,7 @@ macro (SetFpModelFlags)
         set (FP_MODEL_FLAG)
         if (CMAKE_${lang}_COMPILER_ID STREQUAL "Intel" OR CMAKE_${lang}_COMPILER_ID STREQUAL "IntelLLVM")
           set (FP_MODEL_FLAG "-fp-model ${fpmodel_string}")
-        elseif (CMAKE_${lang}_COMPILER_ID STREQUAL "GNU")
+        elseif (CMAKE_${lang}_COMPILER_ID STREQUAL "GNU" OR CMAKE_${lang}_COMPILER_ID STREQUAL "Clang")
           if ("${fpmodel_string}" STREQUAL "strict")
             set (FP_MODEL_FLAG -ffp-contract=off)
           else ()
