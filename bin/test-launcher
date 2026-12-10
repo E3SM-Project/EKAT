@@ -169,8 +169,9 @@ def run_test(buffer_output,print_omp_affinity,exec_args):
                 gpu_env_var = "${TEST_LAUNCHER_GPU_ENV_VAR}"
                 if gpu_env_var:
                     gpu_id = my_ids[0]
-                    if gpu_env_var in env and env[gpu_env_var].strip():
-                        visible = [d.strip() for d in env[gpu_env_var].split(",")]
+                    if gpu_env_var in env:
+                        # Note: an explicitly empty value means "no visible devices", so we must not ignore it
+                        visible = [d.strip() for d in env[gpu_env_var].split(",") if d.strip()]
                         expect (int(gpu_id) < len(visible),
                                 "Error! ctest assigned device {} but {}={} only has {} entries".format(gpu_id,gpu_env_var,env[gpu_env_var],len(visible)))
                         gpu_id = visible[int(gpu_id)]

@@ -34,6 +34,16 @@ if (Kokkos_ENABLE_CUDA OR Kokkos_ENABLE_HIP OR Kokkos_ENABLE_SYCL)
   target_compile_definitions(ekat_kokkosutils PUBLIC EKAT_ENABLE_GPU)
 endif ()
 
+# The Kokkos_ENABLE_XYZ vars may be directory-scoped (if Kokkos comes from find_package), so detect the
+# backend here, and export the env var that restricts the devices visible to a process (if any)
+if (Kokkos_ENABLE_CUDA)
+  set (EKAT_GPU_VISIBLE_DEVICES_ENV_VAR "CUDA_VISIBLE_DEVICES" CACHE INTERNAL "Env var to restrict visible GPUs")
+elseif (Kokkos_ENABLE_HIP)
+  set (EKAT_GPU_VISIBLE_DEVICES_ENV_VAR "HIP_VISIBLE_DEVICES" CACHE INTERNAL "Env var to restrict visible GPUs")
+else ()
+  set (EKAT_GPU_VISIBLE_DEVICES_ENV_VAR "" CACHE INTERNAL "Env var to restrict visible GPUs")
+endif ()
+
 option (EKAT_MIMIC_GPU "Whether team policies on host should be built with large teams" OFF)
 if (EKAT_MIMIC_GPU)
   target_compile_definitions(ekat_kokkosutils PUBLIC EKAT_MIMIC_GPU)

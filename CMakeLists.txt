@@ -129,14 +129,9 @@ else()
   set (TEST_LAUNCHER_ON_GPU False)
 endif()
 
-# Env var used by test-launcher to restrict a rank to the GPU assigned by ctest (empty if unsupported)
-if (Kokkos_ENABLE_CUDA)
-  set (TEST_LAUNCHER_GPU_ENV_VAR "CUDA_VISIBLE_DEVICES")
-elseif (Kokkos_ENABLE_HIP)
-  set (TEST_LAUNCHER_GPU_ENV_VAR "HIP_VISIBLE_DEVICES")
-else()
-  set (TEST_LAUNCHER_GPU_ENV_VAR "")
-endif()
+# Env var used by test-launcher to restrict a rank to the GPU assigned by ctest (empty if unsupported).
+# NOTE: set in src/kokkos, where the Kokkos backend flags are visible
+set (TEST_LAUNCHER_GPU_ENV_VAR "${EKAT_GPU_VISIBLE_DEVICES_ENV_VAR}")
 
 if (EKAT_TEST_LAUNCHER_MANAGE_RESOURCES)
   set (TEST_LAUNCHER_MANAGE_RESOURCES True)
