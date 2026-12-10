@@ -66,9 +66,6 @@ jobs:
                   # The "Get GPU Arch" step detected the GPU arch
                   cmd+=" -c Kokkos_ARCH_${{ steps.gpu.outputs.kokkos-arch }}=ON"
                   ;;
-              intel)
-                  cmd+=" -c CMAKE_CXX_FLAGS=-fp-model=precise"
-                  ;;
           esac
           echo "CACTS call: $cmd"
           $cmd
