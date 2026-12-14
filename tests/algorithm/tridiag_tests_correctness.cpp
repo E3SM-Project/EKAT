@@ -93,7 +93,7 @@ struct Solve<true, APack, DataPack> {
     using ekat::scalarize;
 
     assert(nrhs > 1 || DataPack::n == 1);
-    assert(nrhs > 1 || X.extent_int(2) == 1);
+    assert(nrhs > 1 || X.extent_int(1) == 1);
     assert(nprob > 1 || APack::n == 1);
     assert(nprob > 1 || A.extent_int(2) == 1);
 
@@ -253,7 +253,7 @@ struct Solve<false, APack, DataPack> {
     TeamPolicy policy(1, tc.n_kokkos_thread, tc.n_kokkos_vec);
 
     assert(nrhs > 1 || DataPack::n == 1);
-    assert(nrhs > 1 || X.extent_int(2) == 1);
+    assert(nrhs > 1 || X.extent_int(1) == 1);
     assert(nprob == 1);
 
     switch (tc.solver) {
