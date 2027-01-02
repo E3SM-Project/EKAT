@@ -477,3 +477,88 @@ TEST_CASE("property", "tridiag") {
     ekat::test::correct::run_property_test<EKAT_TEST_PACK_SIZE, EKAT_TEST_PACK_SIZE>();
   }
 }
+
+TEST_CASE("thomas_scaled_and_edge", "tridiag") {
+  using namespace ekat::test::correct;
+  using Kokkos::create_mirror_view;
+  using Kokkos::deep_copy;
+  using Kokkos::subview;
+  using Kokkos::ALL;
+
+  const Real scales[] = {
+    sizeof(Real) == 8 ? Real(1e-200) : Real(1e-25),
+    Real(1),
+    sizeof(Real) == 8 ? Real(1e200)  : Real(1e25),
+  };
+
+  auto check_scaled = [&] (const Solver::Enum solver, const int nrow, const int nrhs,
+                           const Real scale) {
+    TestConfig tc;
+    tc.solver = solver;
+    tc.n_kokkos_thread = ekat::OnGpu<Kokkos::DefaultExecutionSpace>::value
+      ? 128 : Kokkos::DefaultExecutionSpace().concurrency();
+    tc.n_kokkos_vec = 1;
+
+    if (solver == Solver::thomas_pack || solver == Solver::thomas_team_pack) {
+      using APack = ekat::Pack<Real, 1>;
+      using DataPack = ekat::Pack<Real, EKAT_TEST_PACK_SIZE>;
+      Data<APack, DataPack> dt(nrow, 1, nrhs);
+      fill(dt);
+      auto Am = create_mirror_view(dt.A);
+      auto Bm = create_mirror_view(dt.B);
+      deep_copy(Am, dt.A);
+      deep_copy(Bm, dt.B);
+      auto As = ekat::scalarize(Am);
+      auto Bs = ekat::scalarize(Bm);
+      for (int k = 0; k < 3; ++k)
+        for (int i = 0; i < nrow; ++i)
+          As(k, i, 0) *= scale;
+      for (int i = 0; i < nrow; ++i)
+        for (int j = 0; j < nrhs; ++j)
+          Bs(i, j) *= scale;
+      deep_copy(dt.A, Am);
+      deep_copy(dt.Acopy, dt.A);
+      deep_copy(dt.B, Bm);
+      deep_copy(dt.X, dt.B);
+      Solve<1 == EKAT_TEST_PACK_SIZE, APack, DataPack>::run(tc, dt.A, dt.X, 1, nrhs);
+      const auto re = relerr(dt);
+      REQUIRE(re <= 50 * std::numeric_limits<Real>::epsilon());
+    } else {
+      using APack = ekat::Pack<Real, 1>;
+      using DataPack = ekat::Pack<Real, 1>;
+      Data<APack, DataPack> dt(nrow, 1, nrhs);
+      fill(dt);
+      auto Am = create_mirror_view(dt.A);
+      auto Bm = create_mirror_view(dt.B);
+      deep_copy(Am, dt.A);
+      deep_copy(Bm, dt.B);
+      auto As = ekat::scalarize(Am);
+      auto Bs = ekat::scalarize(Bm);
+      for (int k = 0; k < 3; ++k)
+        for (int i = 0; i < nrow; ++i)
+          As(k, i, 0) *= scale;
+      for (int i = 0; i < nrow; ++i)
+        for (int j = 0; j < nrhs; ++j)
+          Bs(i, j) *= scale;
+      deep_copy(dt.A, Am);
+      deep_copy(dt.Acopy, dt.A);
+      deep_copy(dt.B, Bm);
+      deep_copy(dt.X, dt.B);
+      Solve<true, APack, DataPack>::run(tc, dt.A, dt.X, 1, nrhs);
+      const auto re = relerr(dt);
+      REQUIRE(re <= 50 * std::numeric_limits<Real>::epsilon());
+    }
+  };
+
+  for (const Real scale : scales) {
+    for (const int nrow : {1, 2, 3, 64}) {
+      check_scaled(Solver::thomas_scalar, nrow, 1, scale);
+      check_scaled(Solver::thomas_scalar, nrow, 19, scale);
+      check_scaled(Solver::thomas_team_scalar, nrow, 19, scale);
+      if (EKAT_TEST_PACK_SIZE > 1) {
+        check_scaled(Solver::thomas_pack, nrow, 43, scale);
+        check_scaled(Solver::thomas_team_pack, nrow, 43, scale);
+      }
+    }
+  }
+}
