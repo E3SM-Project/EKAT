@@ -183,11 +183,18 @@ void thomas_factorize (const TeamMember& team,
   ConstExceptGnu int nrow = d.extent_int(0);
   assert(dl.extent_int(0) == nrow);
   assert(du.extent_int(0) == nrow);
+  using DT = typename TridiagDiag::non_const_value_type;
+  using Scalar = typename ScalarTraits<DT>::scalar_type;
+  const Scalar one(1);
   const auto f = [&] () {
+    if (nrow <= 0) return;
     for (int i = 1; i < nrow; ++i) {
-      dl(i) /= d(i-1);
+      const auto inv_d = one / d(i-1);
+      d(i-1) = inv_d;
+      dl(i) *= inv_d;
       d (i) -= dl(i) * du(i-1);
     }
+    d(nrow-1) = one / d(nrow-1);
   };
   Kokkos::single(Kokkos::PerTeam(team), f);
 }
@@ -202,52 +209,101 @@ void thomas_solve (const TeamMember& team,
   assert(X.extent_int(0) == nrow);
   assert(dl.extent_int(0) == nrow);
   assert(du.extent_int(0) == nrow);
+  if (nrow <= 0) return;
   const int tid = impl::get_thread_id_within_team(team);
   const int nthr = impl::get_team_nthr(team);
   for (int j = tid; j < nrhs; j += nthr) {
     for (int i = 1; i < nrow; ++i)
       X(i,j) -= dl(i) * X(i-1,j);
-    X(nrow-1,j) /= d(nrow-1);
+    X(nrow-1,j) *= d(nrow-1);
     for (int i = nrow-1; i > 0; --i)
-      X(i-1,j) = (X(i-1,j) - du(i-1) * X(i,j)) / d(i-1);
+      X(i-1,j) = (X(i-1,j) - du(i-1) * X(i,j)) * d(i-1);
   }
 }
 
 template <typename DT, typename XT>
 KOKKOS_INLINE_FUNCTION
-void thomas_a1x1 (DT* const dl, DT* d, DT* const du, XT* X, const int nrow) {
-  for (int i = 1; i < nrow; ++i) {
-    const auto dli = dl[i] / d[i-1];
-    d[i] -= dli * du[i-1];
-    X[i] -= dli * X[i-1];
+void thomas_a1x1 (DT* KOKKOS_RESTRICT const dl, DT* KOKKOS_RESTRICT d,
+                  DT* KOKKOS_RESTRICT const du, XT* KOKKOS_RESTRICT X,
+                  const int nrow) {
+  if (nrow <= 0) return;
+  if (nrow == 1) {
+    X[0] /= d[0];
+    return;
   }
-  X[nrow-1] /= d[nrow-1];
-  for (int i = nrow-1; i > 0; --i)
-    X[i-1] = (X[i-1] - du[i-1] * X[i]) / d[i-1];
-}
-
-template <typename DT, typename XT>
-KOKKOS_INLINE_FUNCTION
-void thomas_a1xm (DT* const dl, DT* d, DT* const du, XT* X,
-                  const int nrow, const int nrhs) {
-  for (int i = 1; i < nrow; ++i) {
-    const auto dli = dl[i] / d[i-1];
-    d[i] -= dli * du[i-1];
-    auto* const xim1 = X + (i-1)*nrhs;
-    auto* const xi = X + i*nrhs;
-    for (int j = 0; j < nrhs; ++j)
-      xi[j] -= dli * xim1[j];
+  using Scalar = typename ScalarTraits<DT>::scalar_type;
+  const Scalar one(1);
+  auto inv_d = one / d[0];
+  auto u_prev = du[0] * inv_d;
+  du[0] = u_prev;
+  auto x_prev = X[0] * inv_d;
+  X[0] = x_prev;
+  for (int i = 1; i < nrow - 1; ++i) {
+    const auto m = dl[i];
+    inv_d = one / (d[i] - m * u_prev);
+    u_prev = du[i] * inv_d;
+    du[i] = u_prev;
+    x_prev = (X[i] - m * x_prev) * inv_d;
+    X[i] = x_prev;
   }
   {
-    auto* const xi = X + (nrow-1)*nrhs;
-    for (int j = 0; j < nrhs; ++j)
-      xi[j] /= d[nrow-1];
+    const int last = nrow - 1;
+    const auto m = dl[last];
+    x_prev = (X[last] - m * x_prev) / (d[last] - m * u_prev);
+    X[last] = x_prev;
   }
-  for (int i = nrow-1; i > 0; --i) {
-    auto* const xim1 = X + (i-1)*nrhs;
-    auto* const xi = X + i*nrhs;
+  for (int i = nrow - 1; i > 0; --i) {
+    x_prev = X[i-1] - du[i-1] * x_prev;
+    X[i-1] = x_prev;
+  }
+}
+
+template <typename DT, typename XT>
+KOKKOS_INLINE_FUNCTION
+void thomas_a1xm (DT* KOKKOS_RESTRICT const dl, DT* KOKKOS_RESTRICT d,
+                  DT* KOKKOS_RESTRICT const du, XT* KOKKOS_RESTRICT X,
+                  const int nrow, const int nrhs) {
+  if (nrow <= 0 || nrhs <= 0) return;
+  using Scalar = typename ScalarTraits<DT>::scalar_type;
+  const Scalar one(1);
+  if (nrow == 1) {
+    const auto inv_d = one / d[0];
     for (int j = 0; j < nrhs; ++j)
-      xim1[j] = (xim1[j] - du[i-1] * xi[j]) / d[i-1];
+      X[j] *= inv_d;
+    return;
+  }
+  auto inv_d = one / d[0];
+  auto u_prev = du[0] * inv_d;
+  du[0] = u_prev;
+  for (int j = 0; j < nrhs; ++j)
+    X[j] *= inv_d;
+  for (int i = 1; i < nrow - 1; ++i) {
+    const auto m = dl[i];
+    inv_d = one / (d[i] - m * u_prev);
+    u_prev = du[i] * inv_d;
+    du[i] = u_prev;
+    const auto m_inv = m * inv_d;
+    const auto* KOKKOS_RESTRICT xim1 = X + (i-1)*nrhs;
+    auto* KOKKOS_RESTRICT xi = X + i*nrhs;
+    for (int j = 0; j < nrhs; ++j)
+      xi[j] = xi[j] * inv_d - m_inv * xim1[j];
+  }
+  {
+    const int last = nrow - 1;
+    const auto m = dl[last];
+    inv_d = one / (d[last] - m * u_prev);
+    const auto m_inv = m * inv_d;
+    const auto* KOKKOS_RESTRICT xim1 = X + (last-1)*nrhs;
+    auto* KOKKOS_RESTRICT xi = X + last*nrhs;
+    for (int j = 0; j < nrhs; ++j)
+      xi[j] = xi[j] * inv_d - m_inv * xim1[j];
+  }
+  for (int i = nrow - 1; i > 0; --i) {
+    const auto u = du[i-1];
+    auto* KOKKOS_RESTRICT xim1 = X + (i-1)*nrhs;
+    const auto* KOKKOS_RESTRICT xi = X + i*nrhs;
+    for (int j = 0; j < nrhs; ++j)
+      xim1[j] -= u * xi[j];
   }
 }
 
